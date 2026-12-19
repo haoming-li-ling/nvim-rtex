@@ -49,8 +49,39 @@ ${withFigure ? String.raw`\tikz\draw[blue] (0,0) circle (5mm);` : ''}
     page.on('console', (msg) => {
       if (msg.type() === 'error') console.log(msg.text());
     });
+    if (withFigure) {
+      // Reproduce the ResizeObserver API provided by RexWeb's WebKit.
+      await page.addInitScript(() => {
+        delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;
+        const observe = ResizeObserver.prototype.observe;
+        ResizeObserver.prototype.observe = function (target, options) {
+          if (options?.box === 'device-pixel-content-box') throw new TypeError('Type error');
+          return observe.call(this, target, options);
+        };
+      });
+    }
     await page.goto(url);
     await page.waitForFunction(() => document.querySelector('#pages')?.textContent.includes('Hello'));
+    assert.ok(await page.evaluate(() => {
+      const pages = [...document.querySelectorAll('.page')];
+      return pages.length === 2 && pages.every(p => parseFloat(p.style.height) > 0);
+    }));
+    // A change in available toolbar space can happen without a window resize.
+    await page.evaluate(async () => {
+      const bar = document.querySelector('.toolbar');
+      const settle = async () => {
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+      };
+      await settle();
+      for (const width of ['455px', '330px', '']) {
+        bar.style.width = width;
+        await settle();
+        if (document.querySelector('#viewport').offsetTop !== bar.offsetHeight) {
+          throw new Error('Toolbar height mismatch');
+        }
+      }
+    });
+    assert.deepEqual(errors, []);
     const pixels = () =>
       page
         .locator('canvas')

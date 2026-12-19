@@ -118,16 +118,19 @@ function fitToolbar(): void {
   if (!oneRow()) toolbar.classList.add('tiny');
   document.documentElement.style.setProperty('--toolbar-h', `${toolbar.offsetHeight}px`);
 }
-// labels (zoom, page number) change width as well: refit whenever the toolbar resizes; the
-// fit is deterministic, so this settles after one round
-let fitting = false;
-new ResizeObserver(() => {
-  if (fitting) return;
-  fitting = true;
-  fitToolbar();
-  requestAnimationFrame(() => (fitting = false));
-}).observe(toolbar);
-window.addEventListener('resize', fitToolbar);
+// Changing the labels can resize the observed toolbar. Defer those writes
+// until the next frame, outside the current ResizeObserver delivery cycle.
+let fitPending = false;
+function scheduleToolbarFit(): void {
+  if (fitPending) return;
+  fitPending = true;
+  requestAnimationFrame(() => {
+    fitPending = false;
+    fitToolbar();
+  });
+}
+new ResizeObserver(scheduleToolbarFit).observe(toolbar);
+window.addEventListener('resize', scheduleToolbarFit);
 
 const post = (m: WebviewToHost) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(m));
 const runCommand = (command: string, args?: unknown[]) => post({ type: 'command', command, args });
@@ -243,6 +246,9 @@ const observer = new IntersectionObserver(
 // to a different width than round(pageWidth * zoom * DPR). Match the backing
 // bitmap to the browser's actual device pixels so it is never stretched to fit.
 const pagePixels = new WeakMap<Element, ResizeObserverSize>();
+// WebKit throws a TypeError for an unsupported box option. In that case
+// renderPage sizes the canvas from the CSS dimensions and devicePixelRatio.
+const supportsDevicePixels = 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype;
 const pageResize = new ResizeObserver((entries) => {
   for (const entry of entries) {
     const size = entry.devicePixelContentBoxSize?.[0];
@@ -288,7 +294,7 @@ function layoutPages(): void {
     el.title = '';
     pagesEl.appendChild(el);
     observer.observe(el);
-    pageResize.observe(el, { box: 'device-pixel-content-box' });
+    if (supportsDevicePixels) pageResize.observe(el, { box: 'device-pixel-content-box' });
   }
   for (let i = pagesEl.children.length - 1; i >= model.pagesTotal; i--) {
     const el = pagesEl.children.item(i) as HTMLElement;

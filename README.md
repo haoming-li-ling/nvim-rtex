@@ -1,6 +1,6 @@
 # nvim-rtex
 
-Live LuaLaTeX preview for Neovim. Edit a TeX buffer and see the result in a browser or cmux pane. Double-click a word in the preview to jump back to its source.
+Live LuaLaTeX preview for Neovim. Edit a TeX buffer and see the result in a browser, RexWeb pane, or cmux pane. Double-click a word in the preview to jump back to its source.
 
 ## Quick start
 
@@ -80,7 +80,9 @@ Click the **moon** in the preview toolbar to toggle dark mode. The setting appli
 
 The default engine is the executable in this checkout's `bin/rtex` if present, then `rtex` on PATH. To install locally, unpack a matching RTeX release with both `bin/rtex` and `share/rtex/tex/` under the plugin directory. Local binaries and build products are ignored by Git.
 
-The default opener uses `cmux browser open` inside a cmux workspace and Neovim's `vim.ui.open` elsewhere. Set `open` to `"browser"`, `"cmux"`, `false` (print the URL), or a Lua function taking the URL. `require("rtex").url()` returns the active URL once the server is listening.
+With `open = "auto"`, the plugin uses [RexWeb](https://github.com/acoyfellow/rexweb) inside Rex (`REX_BLOCK`) and `cmux browser open` inside cmux. RexWeb opens a split to the right of the Neovim pane and leaves keyboard focus in the editor. Make sure `rexweb` and `rex` are on Neovim's PATH. If the pane opener is unavailable or fails, the plugin falls back to `vim.ui.open`.
+
+Set `open` to `"rexweb"`, `"browser"`, `"cmux"`, `false` (print the URL), or a Lua function taking the URL. `require("rtex").url()` returns the active URL once the server is listening.
 
 ## Commands
 

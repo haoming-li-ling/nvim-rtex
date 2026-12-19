@@ -130,24 +130,85 @@ local function open(url)
 	if config.open == false then
 		return notify(url)
 	end
-	if
-		config.open == "cmux" or (config.open == "auto" and vim.env.CMUX_WORKSPACE_ID and fn.executable("cmux") == 1)
-	then
-		vim.system(
-			{ "cmux", "browser", "open", url },
-			{},
-			vim.schedule_wrap(function(result)
-				if result.code ~= 0 and session and session.url == url then
-					vim.ui.open(url)
-				end
-			end)
-		)
-	else
+	local function browser()
 		local _, err = vim.ui.open(url)
 		if err then
 			notify(err .. " " .. url, vim.log.levels.WARN)
 		end
 	end
+
+	local opener = config.open
+	if opener == "auto" then
+		if (vim.env.REX_BLOCK or "") ~= "" then
+			opener = "rexweb"
+		elseif (vim.env.CMUX_WORKSPACE_ID or "") ~= "" then
+			opener = "cmux"
+		end
+	end
+	local function launch(cmd)
+		if fn.executable(cmd[1]) ~= 1 then
+			return browser()
+		end
+		vim.system(
+			cmd,
+			{},
+			vim.schedule_wrap(function(result)
+				if result.code ~= 0 and session and session.url == url then
+					browser()
+				end
+			end)
+		)
+	end
+	if opener == "cmux" then
+		return launch({ "cmux", "browser", "open", url })
+	end
+	if opener ~= "rexweb" or fn.executable("rexweb") ~= 1 then
+		return browser()
+	end
+
+	local block = vim.env.REX_BLOCK
+	if not block or block == "" or (vim.env.REX_SESSION or "") ~= "" then
+		return launch({ "rexweb", "open", "--focus=false", "--no-wait", url })
+	end
+
+	-- Rex 1.0.1 omits REX_SESSION in new splits. RexWeb 0.2.0's pane
+	-- requires it, so pass the editor's session explicitly to the child.
+	local pane = vim.fs.dirname(fn.resolve(fn.exepath("rexweb"))) .. "/rexweb-pane"
+	if fn.executable("rex") ~= 1 or fn.executable(pane) ~= 1 then
+		return launch({ "rexweb", "open", "--focus=false", "--no-wait", url })
+	end
+	vim.system(
+		{ "rex", "block", "inspect", block, "--json" },
+		{ text = true },
+		vim.schedule_wrap(function(result)
+			if not session or session.url ~= url then
+				return
+			end
+			local ok, info = pcall(vim.json.decode, result.stdout or "")
+			if result.code ~= 0 or not ok or type(info) ~= "table" or type(info.session_id) ~= "string" then
+				return browser()
+			end
+			launch({
+				"rex",
+				"split",
+				"-s",
+				info.session_id,
+				"-b",
+				block,
+				"--split=right",
+				"--focus=false",
+				"--shell=none",
+				"--label",
+				"browser",
+				"--",
+				"env",
+				"REX_SESSION=" .. info.session_id,
+				"REXWEB_FOCUS=false",
+				pane,
+				url,
+			})
+		end)
+	)
 end
 
 local function receive(s, msg)

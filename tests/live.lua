@@ -84,3 +84,55 @@ vim.cmd("bwipeout!")
 check_export("restored", "Original")
 vim.cmd.RtexStop()
 print("Multi-file OK")
+
+-- Exercise opener selection without creating real browser panes on the test host.
+local original = { system = vim.system, open = vim.ui.open, executable = vim.fn.executable, exepath = vim.fn.exepath }
+local block, session, workspace = vim.env.REX_BLOCK, vim.env.REX_SESSION, vim.env.CMUX_WORKSPACE_ID
+vim.cmd.edit(chapter)
+vim.cmd.RtexStart()
+assert(vim.wait(5000, rtex.url))
+local url = rtex.url()
+local commands, fallback = {}, nil
+vim.env.REX_BLOCK, vim.env.REX_SESSION, vim.env.CMUX_WORKSPACE_ID = "block:test", nil, "workspace"
+vim.fn.executable = function()
+	return 1
+end
+vim.fn.exepath = function()
+	return "/test/rexweb"
+end
+vim.ui.open = function(target)
+	fallback = target
+end
+vim.system = function(cmd, _, callback)
+	table.insert(commands, cmd)
+	if cmd[2] == "block" then
+		callback({ code = 0, stdout = '{"session_id":"session:test"}' })
+	else
+		callback({ code = 0 })
+	end
+end
+rtex.setup({ open = "auto" })
+vim.cmd.RtexStart()
+assert(vim.wait(1000, function()
+	return #commands == 2
+end))
+assert(vim.deep_equal(commands[1], { "rex", "block", "inspect", "block:test", "--json" }))
+local split = commands[2]
+assert(split[2] == "split" and split[4] == "session:test" and split[6] == "block:test")
+assert(vim.tbl_contains(split, "--focus=false") and vim.tbl_contains(split, "REX_SESSION=session:test"))
+assert(split[#split - 1] == "/test/rexweb-pane" and split[#split] == url)
+vim.env.REX_SESSION = "session:test"
+vim.cmd.RtexStart()
+assert(vim.deep_equal(commands[3], { "rexweb", "open", "--focus=false", "--no-wait", url }))
+vim.env.REX_BLOCK, vim.env.REX_SESSION = nil, nil
+vim.cmd.RtexStart()
+assert(vim.deep_equal(commands[4], { "cmux", "browser", "open", url }))
+assert(not fallback)
+vim.env.CMUX_WORKSPACE_ID = nil
+vim.cmd.RtexStart()
+assert(fallback == url)
+vim.env.REX_BLOCK, vim.env.REX_SESSION, vim.env.CMUX_WORKSPACE_ID = block, session, workspace
+vim.system, vim.ui.open, vim.fn.executable, vim.fn.exepath =
+	original.system, original.open, original.executable, original.exepath
+vim.cmd.RtexStop()
+print("Preview openers OK")
